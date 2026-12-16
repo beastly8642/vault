@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Blocks ALL network access: nothing in this file can send data anywhere.
+     img-src 'self' only loads the page's own home-screen icon; worker-src 'self' only lets the hosted phone copy install sw.js, which caches this page for offline use. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; worker-src 'self'; form-action 'none'; base-uri 'none'">
+<!-- iPhone home-screen app: full screen, own name and icon (apple-touch-icon.png sits next to the hosted copy). -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Vault">
+<meta name="theme-color" content="#0f1216">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="referrer" content="no-referrer">
+<title>Vault</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231e293b'/%3E%3Cpath d='M20 30V22a12 12 0 0 1 24 0v8' fill='none' stroke='%23e2e8f0' stroke-width='6'/%3E%3Crect x='13' y='29' width='38' height='26' rx='3' fill='%23f59e0b'/%3E%3Ccircle cx='32' cy='40' r='4' fill='%231e293b'/%3E%3C/svg%3E">
+<style>
+  :root { --bg:#0f1216; --panel:#171b21; --line:#262c35; --text:#e6e9ee; --muted:#8a93a0; --accent:#5fb3a1; --danger:#e0705f; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  .wrap { max-width:760px; margin:0 auto; padding:28px 18px 60px; }
+  h1 { font-size:22px; margin:0 0 4px; letter-spacing:.3px; }
+  .sub { color:var(--muted); margin:0 0 22px; font-size:13px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:14px; }
+  label { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px; text-transform:uppercase; letter-spacing:.5px; }
+  input, textarea, select { width:100%; background:#0c0f13; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:9px 11px; font:inherit; }
+  textarea { min-height:70px; resize:vertical; }
+  input:focus, textarea:focus, select:focus { outline:none; border-color:var(--accent); }
+  button { background:#232a33; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 13px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); color:#0b1512; border-color:var(--accent); font-weight:600; }
+  button.danger { color:var(--danger); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .row > input { flex:1; min-width:160px; }
+  .spacer { flex:1; }
+  .msg { font-size:13px; margin-top:10px; min-height:18px; }
+  .err { color:var(--danger); } .ok { color:var(--accent); }
+  .entry { display:flex; gap:12px; align-items:flex-start; }
+  .entry .meta { flex:1; min-width:0; }
+  .entry .t { font-weight:600; }
+  .tag { font-size:11px; color:var(--muted); border:1px solid var(--line); border-radius:999px; padding:1px 8px; margin-left:6px; }
+  .field { display:flex; gap:6px; align-items:center; margin-top:6px; font-size:14px; }
+  .field .k { color:var(--muted); width:74px; flex:none; font-size:12px; }
+  .field .v { font-family:ui-monospace,Menlo,Consolas,monospace; overflow-wrap:anywhere; flex:1; }
+  .field button { padding:3px 8px; font-size:12px; }
+  .notes { white-space:pre-wrap; color:var(--muted); font-size:13px; margin-top:6px; }
+  .hidden { display:none !important; }
+  /* iPhone zooms the page into any field under 16px; keep fields at 16px on small screens. */
+  @media (max-width:600px) { input, textarea, select { font-size:16px; } }
+  .strength { height:4px; border-radius:2px; background:var(--line); margin-top:6px; overflow:hidden; }
+  .strength > div { height:100%; width:0; background:var(--danger); transition:width .2s; }
+  .chip { display:inline-block; font-size:12px; padding:2px 10px; border-radius:999px; border:1px solid var(--line); background:#1d232b; color:var(--text); margin:6px 6px 0 0; cursor:pointer; }
+  .chip:hover { border-color:var(--accent); }
+  .chip.active { background:var(--accent); color:#0b1512; border-color:var(--accent); font-weight:600; }
+  .chips { margin-top:4px; }
+  /* Unlock animation */
+  .gate { text-align:center; }
+  .gate label, .gate .msg { text-align:left; }
+  .gate strong { display:block; font-size:17px; }
+  .lockIcon { display:block; width:76px; height:76px; margin:6px auto 12px; overflow:visible; }
+  .lockIcon .body { fill:#232a33; stroke:var(--muted); stroke-width:3; }
+  .lockIcon .shackle { fill:none; stroke:var(--muted); stroke-width:8; stroke-linecap:round; transform-box:fill-box; transform-origin:left bottom; }
+  .lockIcon .hole { fill:var(--muted); }
+  .lockIcon.play { animation:lockZoom .95s cubic-bezier(.5,0,.3,1) forwards; }
+  .lockIcon.play .shackle { animation:shackleOpen .55s cubic-bezier(.3,1.4,.5,1) .05s forwards, toAccent .3s ease .3s forwards; }
+  .lockIcon.play .body { animation:bodyAccent .3s ease .3s forwards; }
+  .lockIcon.play .hole { animation:holeAccent .3s ease .3s forwards; }
+  .gate.leaving > :not(.lockIcon) { animation:fadeOut .3s ease forwards; }
+  .gate.leaving { animation:cardOut .95s ease forwards; pointer-events:none; }
+  @keyframes shackleOpen { 0%{transform:none} 45%{transform:translateY(-12px)} 100%{transform:translateY(-12px) rotate(-38deg)} }
+  @keyframes toAccent { to { stroke:var(--accent); } }
+  @keyframes bodyAccent { to { stroke:var(--accent); fill:#1c3a33; } }
+  @keyframes holeAccent { to { fill:var(--accent); } }
+  @keyframes lockZoom { 0%,58%{transform:scale(1);opacity:1} 100%{transform:scale(1.6);opacity:0} }
+  @keyframes fadeOut { to { opacity:0; } }
+  @keyframes cardOut { 0%,30%{ border-color:var(--line); background:var(--panel); } 60%,100%{ border-color:transparent; background:transparent; } }
+  #app.enter { animation:appIn .45s ease both; }
+  @keyframes appIn { from { opacity:0; transform:translateY(14px); } to { opacity:1; transform:none; } }
+  @media (prefers-reduced-motion:reduce) { .lockIcon.play, .lockIcon.play *, .gate.leaving, .gate.leaving > *, #app.enter { animation:none !important; } }
+  .foot { color:var(--muted); font-size:12px; margin-top:24px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🔒 Vault</h1>
+  <p class="sub">Offline and encrypted on this device only. AES-256-GCM with a PBKDF2 key from your master password. This file cannot reach the internet.</p>
+
+  <!-- SETUP -->
+  <section id="setup" class="card gate hidden">
+    <svg class="lockIcon" viewBox="0 0 96 96" aria-hidden="true"><path class="shackle" d="M32 46 V30 a16 16 0 0 1 32 0 V46"/><rect class="body" x="18" y="44" width="60" height="44" rx="9"/><circle class="hole" cx="48" cy="62" r="5"/><rect class="hole" x="45.5" y="64" width="5" height="11" rx="2"/></svg>
+    <strong>Create your vault</strong>
+    <p class="sub" style="margin:6px 0 0">Choose a strong master password. <b>If you forget it, nobody can recover your data, including you.</b></p>
+    <label>Master password</label>
+    <input id="newPw" type="password" autocomplete="new-password">
+    <div class="strength"><div id="strBar"></div></div>
+    <label>Confirm</label>
+    <input id="newPw2" type="password" autocomplete="new-password">
+    <div class="row" style="margin-top:14px">
+      <button class="primary" id="createBtn">Create vault</button>
+      <span class="spacer"></span>
+      <button id="importFirstBtn">Restore from backup…</button>
+    </div>
+    <div class="msg" id="setupMsg"></div>
+  </section>
+
+  <!-- LOCKED -->
+  <section id="locked" class="card gate hidden">
+    <svg class="lockIcon" viewBox="0 0 96 96" aria-hidden="true"><path class="shackle" d="M32 46 V30 a16 16 0 0 1 32 0 V46"/><rect class="body" x="18" y="44" width="60" height="44" rx="9"/><circle class="hole" cx="48" cy="62" r="5"/><rect class="hole" x="45.5" y="64" width="5" height="11" rx="2"/></svg>
+    <strong>Vault locked</strong>
+    <label>Master password</label>
+    <div class="row">
+      <input id="pw" type="password" autocomplete="current-password">
+      <button class="primary" id="unlockBtn">Unlock</button>
+    </div>
+    <div class="msg" id="lockMsg"></div>
+  </section>
+
+  <!-- UNLOCKED -->
+  <section id="app" class="hidden">
+    <div class="card">
+      <div class="row">
+        <input id="search" type="search" placeholder="Search…">
+        <button class="primary" id="addBtn">+ Add</button>
+        <button id="lockBtn">Lock</button>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="exportBtn">Export encrypted backup</button>
+        <button id="importBtn">Import backup</button>
+        <button id="changePwBtn">Change master password</button>
+        <span class="spacer"></span>
+        <span class="sub" style="margin:0" id="countLbl"></span>
+      </div>
+      <div id="tagBar" class="chips"></div>
+      <div class="msg" id="appMsg"></div>
+    </div>
+
+    <div id="editor" class="card hidden">
+      <strong id="edTitle">New entry</strong>
+      <label>Type</label>
+      <select id="fType">
+        <option value="login">Login / password</option>
+        <option value="id">ID number (SSN, passport, license…)</option>
+        <option value="note">Secure note</option>
+      </select>
+      <label>Title</label>
+      <input id="fTitle" placeholder="e.g. Bank, My SSN">
+      <label id="lblUser">Username / email</label>
+      <input id="fUser" autocomplete="off">
+      <label id="lblSecret">Password</label>
+      <div class="row">
+        <input id="fSecret" type="password" autocomplete="off">
+        <button id="toggleSecret" type="button">Show</button>
+        <button id="genBtn" type="button">Generate</button>
+      </div>
+      <label id="lblUrl">Website</label>
+      <input id="fUrl" autocomplete="off">
+      <label>Tags (separate with commas)</label>
+      <input id="fTags" placeholder="e.g. banking, family, work" autocomplete="off" list="tagList">
+      <datalist id="tagList"></datalist>
+      <label>Notes</label>
+      <textarea id="fNotes"></textarea>
+      <div class="row" style="margin-top:14px">
+        <button class="primary" id="saveBtn">Save</button>
+        <button id="cancelBtn">Cancel</button>
+        <span class="spacer"></span>
+        <button class="danger hidden" id="delBtn">Delete</button>
+      </div>
+    </div>
+
+    <div id="changePw" class="card hidden">
+      <strong>Change master password</strong>
+      <label>Current password</label><input id="cpOld" type="password">
+      <label>New password</label><input id="cpNew" type="password">
+      <label>Confirm new</label><input id="cpNew2" type="password">
+      <div class="row" style="margin-top:14px">
+        <button class="primary" id="cpSave">Change</button>
+        <button id="cpCancel">Cancel</button>
+      </div>
+      <div class="msg" id="cpMsg"></div>
+    </div>
+
+    <div id="list"></div>
+  </section>
+
+  <input type="file" id="fileIn" accept=".json,application/json" class="hidden">
+  <p class="foot">Auto-locks after 5 minutes of inactivity. Copied values clear from the clipboard after 30 seconds. Keep an exported backup somewhere safe, because clearing browser data deletes the copy stored on this device.</p>
+</div>
+
+<script>
+"use strict";
+(() => {
+  const STORE_KEY = "vault.v1";
+  const ITER = 600000;            // PBKDF2-SHA256 iterations (OWASP 2023+ guidance)
+  const AUTOLOCK_MS = 5 * 60 * 1000;
+  const CLIP_CLEAR_MS = 30 * 1000;
+
+  const $ = id => document.getElementById(id);
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+  const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+
+  let key = null, salt = null, entries = [], editingId = null, lockTimer = null;
+
+  // ---------- crypto ----------
+  async function deriveKey(password, saltBytes, iter) {
+    const base = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt: saltBytes, iterations: iter, hash: "SHA-256" },
+      base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+  async function encryptVault(k, saltBytes, data) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, k, enc.encode(JSON.stringify(data)));
+    return { v: 1, kdf: "PBKDF2-SHA256", iter: ITER, salt: b64(saltBytes), iv: b64(iv), ct: b64(ct) };
+  }
+  async function decryptVault(password, blob) {
+    const s = unb64(blob.salt);
+    const k = await deriveKey(password, s, blob.iter);
+    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(blob.iv) }, k, unb64(blob.ct));
+    return { key: k, salt: s, data: JSON.parse(dec.decode(pt)) };
+  }
+
+  // ---------- storage ----------
+  function readStore() {
+    try { const s = localStorage.getItem(STORE_KEY); return s ? JSON.parse(s) : null; } catch { return null; }
+  }
+  async function persist() {
+    const blob = await encryptVault(key, salt, { entries });
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(blob)); }
+    catch { flash("appMsg", "Couldn't save in this browser. Export a backup now.", true); }
+    return blob;
+  }
+
+  // ---------- views ----------
+  function show(view) {
+    for (const v of ["setup", "locked", "app"]) $(v).classList.toggle("hidden", v !== view);
+    if (view === "locked") setTimeout(() => $("pw").focus(), 0);
+    if (view === "setup") setTimeout(() => $("newPw").focus(), 0);
+  }
+  function flash(id, text, isErr) {
+    const el = $(id); el.textContent = text; el.className = "msg " + (isErr ? "err" : "ok");
+    if (!isErr) setTimeout(() => { if (el.textContent === text) el.textContent = ""; }, 4000);
+  }
+
+  function lock() {
+    key = null; salt = null; entries = []; editingId = null; activeTag = null;
+    $("list").replaceChildren(); $("pw").value = "";
+    $("editor").classList.add("hidden"); $("changePw").classList.add("hidden");
+    clearTimeout(lockTimer);
+    resetGate();
+    show(readStore() ? "locked" : "setup");
+  }
+  let lastActive = Date.now();
+  function bumpTimer() {
+    if (!key) return;
+    lastActive = Date.now();
+    clearTimeout(lockTimer);
+    lockTimer = setTimeout(lock, AUTOLOCK_MS);
+  }
+  ["mousemove", "keydown", "click", "touchstart", "scroll"].forEach(e => document.addEventListener(e, bumpTimer, { passive: true }));
+  // Phones pause timers while the app is in the background, so check the elapsed time on return.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && key && Date.now() - lastActive > AUTOLOCK_MS) lock();
+  });
+
+  // ---------- strength ----------
+  function score(pw) {
+    let s = 0;
+    if (pw.length >= 12) s++; if (pw.length >= 16) s++;
+    if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) s++;
+    if (/\d/.test(pw)) s++; if (/[^A-Za-z0-9]/.test(pw)) s++;
+    return s;
+  }
+  $("newPw").addEventListener("input", e => {
+    const s = score(e.target.value), bar = $("strBar");
+    bar.style.width = (s / 5 * 100) + "%";
+    bar.style.background = s >= 4 ? "var(--accent)" : s >= 3 ? "#d6b25e" : "var(--danger)";
+  });
+
+  // ---------- setup / unlock ----------
+  $("createBtn").onclick = async () => {
+    const a = $("newPw").value, b = $("newPw2").value;
+    if (a.length < 12) return flash("setupMsg", "Use at least 12 characters.", true);
+    if (a !== b) return flash("setupMsg", "Passwords don't match.", true);
+    salt = crypto.getRandomValues(new Uint8Array(16));
+    key = await deriveKey(a, salt, ITER);
+    entries = [];
+    $("newPw").value = $("newPw2").value = "";
+    await persist(); openApp();
+  };
+  async function unlock() {
+    const blob = readStore(); if (!blob) return show("setup");
+    $("unlockBtn").disabled = true; flash("lockMsg", "Unlocking…");
+    try {
+      const r = await decryptVault($("pw").value, blob);
+      key = r.key; salt = r.salt; entries = r.data.entries || [];
+      $("pw").value = ""; $("lockMsg").textContent = ""; openApp();
+    } catch { flash("lockMsg", "Wrong password.", true); }
+    finally { $("unlockBtn").disabled = false; }
+  }
+  $("unlockBtn").onclick = unlock;
+  $("pw").addEventListener("keydown", e => { if (e.key === "Enter") unlock(); });
+  $("lockBtn").onclick = lock;
+
+  let fxTimer = null;
+  function resetGate() {
+    clearTimeout(fxTimer);
+    for (const g of document.querySelectorAll(".gate")) g.classList.remove("leaving");
+    for (const i of document.querySelectorAll(".lockIcon")) i.classList.remove("play");
+    $("app").classList.remove("enter");
+  }
+  function openApp() {
+    let reduced = false;
+    try { reduced = matchMedia("(prefers-reduced-motion: reduce)").matches; } catch {}
+    const gate = document.querySelector(".gate:not(.hidden)");
+    resetGate();
+    const reveal = () => {
+      resetGate();
+      show("app"); render(); bumpTimer();
+      if (!reduced) { const app = $("app"); void app.offsetWidth; app.classList.add("enter"); }
+    };
+    if (reduced || !gate) return reveal();
+    // Open the same padlock that's on screen, fade the form away, then bring in the vault.
+    const icon = gate.querySelector(".lockIcon");
+    void icon.getBoundingClientRect();
+    icon.classList.add("play"); gate.classList.add("leaving");
+    fxTimer = setTimeout(reveal, 900);
+  }
+
+  // ---------- list ----------
+  const TYPE_LABEL = { login: "Login", id: "ID", note: "Note" };
+  function mk(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+  let activeTag = null;
+  const norm = t => t.trim().toLowerCase();
+  function allTags() {
+    const m = new Map();
+    for (const e of entries) for (const t of (e.tags || [])) if (!m.has(norm(t))) m.set(norm(t), t);
+    return [...m.values()].sort((a, b) => a.localeCompare(b));
+  }
+  function renderTagBar() {
+    const tags = allTags(), bar = $("tagBar"); bar.replaceChildren();
+    if (activeTag && !tags.some(t => norm(t) === activeTag)) activeTag = null;
+    $("tagList").replaceChildren(...tags.map(t => { const o = document.createElement("option"); o.value = t; return o; }));
+    if (!tags.length) return;
+    const all = mk("span", "chip" + (activeTag ? "" : " active"), "All");
+    all.onclick = () => { activeTag = null; render(); };
+    bar.append(all);
+    for (const t of tags) {
+      const c = mk("span", "chip" + (activeTag === norm(t) ? " active" : ""), "#" + t);
+      c.onclick = () => { activeTag = activeTag === norm(t) ? null : norm(t); render(); };
+      bar.append(c);
+    }
+  }
+
+  function render() {
+    renderTagBar();
+    const q = $("search").value.trim().toLowerCase();
+    const shown = entries
+      .filter(e => !activeTag || (e.tags || []).some(t => norm(t) === activeTag))
+      .filter(e => !q || [e.title, e.user, e.url, e.notes, ...(e.tags || [])].some(x => (x || "").toLowerCase().includes(q)))
+      .sort((a, b) => (a.title || "").localeCompare(b.title || ""));
+    $("countLbl").textContent = `${entries.length} item${entries.length === 1 ? "" : "s"}`;
+    const list = $("list"); list.replaceChildren();
+    if (!shown.length) { list.append(mk("p", "sub", entries.length ? "No matches." : "No items yet. Click + Add.")); return; }
+    for (const e of shown) {
+      const card = mk("div", "card entry"), meta = mk("div", "meta");
+      const t = mk("div", "t", e.title || "(untitled)"); t.append(mk("span", "tag", TYPE_LABEL[e.type] || "Item"));
+      meta.append(t);
+      if (e.user) meta.append(fieldRow(e.type === "id" ? "Label" : "User", e.user, false));
+      if (e.secret) meta.append(fieldRow(e.type === "id" ? "Number" : e.type === "note" ? "Secret" : "Password", e.secret, true));
+      if (e.url) meta.append(fieldRow(e.type === "id" ? "Issuer" : "Site", e.url, false));
+      if (e.notes) meta.append(mk("div", "notes", e.notes));
+      if (e.tags && e.tags.length) {
+        const chips = mk("div", "chips");
+        for (const t of e.tags) {
+          const c = mk("span", "chip" + (activeTag === norm(t) ? " active" : ""), "#" + t);
+          c.onclick = () => { activeTag = norm(t); render(); window.scrollTo({ top: 0, behavior: "smooth" }); };
+          chips.append(c);
+        }
+        meta.append(chips);
+      }
+      const edit = mk("button", null, "Edit"); edit.onclick = () => openEditor(e.id);
+      card.append(meta, edit); list.append(card);
+    }
+  }
+  function fieldRow(label, value, secret) {
+    const row = mk("div", "field"), v = mk("span", "v", secret ? "••••••••" : value);
+    row.append(mk("span", "k", label), v);
+    if (secret) {
+      const s = mk("button", null, "Show"); let on = false;
+      s.onclick = () => { on = !on; v.textContent = on ? value : "••••••••"; s.textContent = on ? "Hide" : "Show"; };
+      row.append(s);
+    }
+    const c = mk("button", null, "Copy"); c.onclick = () => copy(value); row.append(c);
+    return row;
+  }
+  $("search").addEventListener("input", render);
+
+  // ---------- clipboard ----------
+  let clipTimer = null;
+  async function copy(text) {
+    try { await navigator.clipboard.writeText(text); }
+    catch {
+      const ta = document.createElement("textarea"); ta.value = text; document.body.append(ta); ta.select();
+      document.execCommand("copy"); ta.remove();
+    }
+    flash("appMsg", "Copied. Clipboard clears in 30 seconds.");
+    clearTimeout(clipTimer);
+    clipTimer = setTimeout(() => { navigator.clipboard?.writeText("").catch(() => {}); }, CLIP_CLEAR_MS);
+  }
+
+  // ---------- editor ----------
+  function applyTypeLabels() {
+    const t = $("fType").value;
+    $("lblUser").textContent = t === "id" ? "Label (whose / what)" : "Username / email";
+    $("lblSecret").textContent = t === "id" ? "Number" : t === "note" ? "Secret (optional)" : "Password";
+    $("lblUrl").textContent = t === "id" ? "Issuer (optional)" : "Website";
+    $("genBtn").classList.toggle("hidden", t !== "login");
+  }
+  $("fType").onchange = applyTypeLabels;
+
+  function openEditor(id) {
+    editingId = id || null;
+    const e = entries.find(x => x.id === id) || { type: "login" };
+    $("edTitle").textContent = id ? "Edit entry" : "New entry";
+    $("fType").value = e.type; $("fTitle").value = e.title || ""; $("fUser").value = e.user || "";
+    $("fSecret").value = e.secret || ""; $("fUrl").value = e.url || ""; $("fNotes").value = e.notes || "";
+    $("fTags").value = (e.tags || []).join(", ");
+    $("fSecret").type = "password"; $("toggleSecret").textContent = "Show";
+    $("delBtn").classList.toggle("hidden", !id);
+    applyTypeLabels();
+    $("changePw").classList.add("hidden");
+    $("editor").classList.remove("hidden"); $("fTitle").focus();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  function closeEditor() { if (typeof resetDel === "function") resetDel(); $("editor").classList.add("hidden"); editingId = null; for (const f of ["fTitle","fUser","fSecret","fUrl","fNotes","fTags"]) $(f).value = ""; }
+
+  $("addBtn").onclick = () => openEditor(null);
+  $("cancelBtn").onclick = closeEditor;
+  $("toggleSecret").onclick = () => {
+    const f = $("fSecret"), on = f.type === "password";
+    f.type = on ? "text" : "password"; $("toggleSecret").textContent = on ? "Hide" : "Show";
+  };
+  $("genBtn").onclick = () => {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*-_=+?";
+    const out = []; const lim = 256 - (256 % chars.length);
+    while (out.length < 20) { const b = crypto.getRandomValues(new Uint8Array(1))[0]; if (b < lim) out.push(chars[b % chars.length]); }
+    $("fSecret").value = out.join(""); $("fSecret").type = "text"; $("toggleSecret").textContent = "Hide";
+  };
+  $("saveBtn").onclick = async () => {
+    const item = {
+      id: editingId || (crypto.randomUUID ? crypto.randomUUID() : b64(crypto.getRandomValues(new Uint8Array(12)))),
+      type: $("fType").value, title: $("fTitle").value.trim(), user: $("fUser").value.trim(),
+      secret: $("fSecret").value, url: $("fUrl").value.trim(), notes: $("fNotes").value, updated: Date.now(),
+      tags: (() => {
+        // Reuse existing spelling of a tag so "Banking" and "banking" don't become two tags.
+        const known = new Map(allTags().map(t => [norm(t), t])), out = new Map();
+        for (const raw of $("fTags").value.split(",")) {
+          const t = raw.trim().replace(/^#/, ""); if (!t) continue;
+          if (!out.has(norm(t))) out.set(norm(t), known.get(norm(t)) || t);
+        }
+        return [...out.values()];
+      })()
+    };
+    if (!item.title) return flash("appMsg", "Give it a title.", true);
+    const i = entries.findIndex(x => x.id === item.id);
+    if (i >= 0) entries[i] = item; else entries.push(item);
+    await persist(); closeEditor(); render(); flash("appMsg", "Saved.");
+  };
+  // Two-click confirm inside the page (browser confirm() pop-ups are often blocked).
+  function armButton(btn, armedText, action) {
+    const original = btn.textContent; let armed = false, t = null;
+    const reset = () => { armed = false; btn.textContent = original; clearTimeout(t); };
+    btn.onclick = async () => {
+      if (!armed) { armed = true; btn.textContent = armedText; t = setTimeout(reset, 4000); return; }
+      reset(); await action();
+    };
+    return reset;
+  }
+  const resetDel = armButton($("delBtn"), "Click again to delete permanently", async () => {
+    if (!editingId) return;
+    entries = entries.filter(x => x.id !== editingId);
+    await persist(); closeEditor(); render(); flash("appMsg", "Deleted.");
+  });
+
+  // ---------- change master password ----------
+  $("changePwBtn").onclick = () => { closeEditor(); $("changePw").classList.remove("hidden"); $("cpOld").focus(); };
+  $("cpCancel").onclick = () => { $("changePw").classList.add("hidden"); for (const f of ["cpOld","cpNew","cpNew2"]) $(f).value = ""; };
+  $("cpSave").onclick = async () => {
+    const blob = readStore();
+    try { await decryptVault($("cpOld").value, blob); } catch { return flash("cpMsg", "Current password is wrong.", true); }
+    const a = $("cpNew").value;
+    if (a.length < 12) return flash("cpMsg", "Use at least 12 characters.", true);
+    if (a !== $("cpNew2").value) return flash("cpMsg", "New passwords don't match.", true);
+    salt = crypto.getRandomValues(new Uint8Array(16));
+    key = await deriveKey(a, salt, ITER);
+    await persist(); $("cpCancel").onclick();
+    flash("appMsg", "Master password changed. Export a fresh backup, because old backups still use the old password.");
+  };
+
+  // ---------- backup ----------
+  $("exportBtn").onclick = async () => {
+    const blob = await persist();
+    const url = URL.createObjectURL(new Blob([JSON.stringify(blob)], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = `vault-backup-${new Date().toISOString().slice(0,10)}.json`;
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    flash("appMsg", "Encrypted backup downloaded. It's unreadable without your master password.");
+  };
+  let importMode = null;
+  armButton($("importBtn"), "Click again: backup will REPLACE this vault", () => { importMode = "app"; $("fileIn").click(); });
+  $("importFirstBtn").onclick = () => { importMode = "setup"; $("fileIn").click(); };
+  $("fileIn").onchange = async e => {
+    const file = e.target.files[0]; e.target.value = ""; if (!file) return;
+    let blob;
+    try { blob = JSON.parse(await file.text()); if (!blob.ct || !blob.salt || !blob.iv) throw 0; }
+    catch { return flash(importMode === "app" ? "appMsg" : "setupMsg", "That isn't a vault backup file.", true); }
+    localStorage.setItem(STORE_KEY, JSON.stringify(blob));
+    lock(); flash("lockMsg", "Backup loaded. Enter its master password.");
+  };
+
+  // ---------- start ----------
+  show(readStore() ? "locked" : "setup");
+
+  // Hosted phone copy only: cache this page so the home-screen app opens offline.
+  if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) navigator.serviceWorker.register("sw.js").catch(() => {});
+})();
+</script>
+</body>
+</html>
